@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#121214" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f6f5f3" media="(prefers-color-scheme: light)">
+  <meta name="description" content="Música libre y legal en un solo reproductor.">
+  <title>Spotifree</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main id="view" aria-live="polite"></main>
+
+  <!-- Mini reproductor -->
+  <div id="mini" class="mini" hidden>
+    <div class="mini-progress"><span id="miniBar"></span></div>
+    <button class="mini-open" id="miniOpen" aria-label="Abrir reproductor">
+      <img id="miniCover" alt="">
+      <span class="mini-text">
+        <strong id="miniTitle"></strong>
+        <small id="miniArtist"></small>
+      </span>
+    </button>
+    <button class="icon-btn" id="miniPlay" aria-label="Reproducir o pausar"></button>
+    <button class="icon-btn" id="miniNext" aria-label="Siguiente"></button>
+  </div>
+
+  <!-- Barra de pestañas -->
+  <nav class="tabs" id="tabs" aria-label="Secciones">
+    <button data-tab="home" class="on"><span data-ic="home"></span>Inicio</button>
+    <button data-tab="search"><span data-ic="search"></span>Buscar</button>
+    <button data-tab="radio"><span data-ic="radio"></span>Radio</button>
+    <button data-tab="settings"><span data-ic="tune"></span>Ajustes</button>
+  </nav>
+
+  <!-- Reproductor a pantalla completa -->
+  <section id="full" class="full" hidden aria-label="Reproductor">
+    <header class="full-head">
+      <button class="icon-btn" id="fullClose" aria-label="Cerrar reproductor"></button>
+      <span id="fullFrom">Reproduciendo</span>
+      <button class="icon-btn" id="lyricsBtn" aria-label="Letra"></button>
+    </header>
+    <div class="full-body">
+      <div class="art-wrap"><img id="fullCover" alt=""></div>
+      <div id="lyricsBox" class="lyrics" hidden></div>
+    </div>
+    <div class="full-info">
+      <h2 id="fullTitle"></h2>
+      <p id="fullArtist"></p>
+      <p class="credit"><span id="fullSource" class="badge"></span> <a id="fullLicense" target="_blank" rel="noopener"></a></p>
+    </div>
+    <div class="seek" id="seekWrap">
+      <input type="range" id="seek" min="0" max="1000" value="0" aria-label="Posición">
+      <div class="times"><span id="tCur">0:00</span><span id="tDur">0:00</span></div>
+    </div>
+    <div class="controls">
+      <button class="icon-btn" id="shuffleBtn" aria-label="Aleatorio"></button>
+      <button class="icon-btn big" id="prevBtn" aria-label="Anterior"></button>
+      <button class="play-btn" id="playBtn" aria-label="Reproducir o pausar"></button>
+      <button class="icon-btn big" id="nextBtn" aria-label="Siguiente"></button>
+      <button class="icon-btn" id="repeatBtn" aria-label="Repetir"></button>
+    </div>
+  </section>
+
+  <div id="toast" class="toast" role="status"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
