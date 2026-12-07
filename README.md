@@ -7,9 +7,9 @@ Reproductor web instalable (PWA) de música libre y legal, para uso privado entr
 | Fuente | Qué aporta | Clave |
 |---|---|---|
 | Audius | Más de 1 millón de temas de artistas independientes | No |
-| Jamendo | ~500.000 temas Creative Commons | Sí, gratis (Client ID) |
+| Jamendo | ~500.000 temas Creative Commons | Incluida en la app |
 | Internet Archive | Live Music Archive (conciertos autorizados) y material con licencia abierta | No |
-| Radio Browser | Miles de emisoras en directo (solo streams HTTPS) | No |
+| Radio Browser | Más de 50.000 emisoras en directo: búsqueda mundial, por país y región, por estilo, públicas de España y favoritas | No |
 | LRCLIB | Letras sincronizadas | No |
 
 ## Publicarla con GitHub + Cloudflare Pages (gratis)
@@ -26,9 +26,7 @@ Abre la dirección en Chrome → menú ⋮ → **Instalar aplicación**. Aparece
 
 ## Clave de Jamendo
 
-1. Regístrate en https://devportal.jamendo.com
-2. Crea una aplicación (uso no comercial).
-3. Copia el **Client ID** y pégalo en Ajustes dentro de la app.
+La app ya trae un Client ID (es público por diseño). Cualquiera puede usar el suyo desde Ajustes. El Client Secret nunca va en el código.
 
 ## Probar en local
 

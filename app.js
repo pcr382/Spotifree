@@ -25,7 +25,9 @@ const PATHS = {
   down: 'M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6z',
   back: 'M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z',
   lyrics: 'M4 6h16v2H4zm0 5h16v2H4zm0 5h10v2H4z',
-  note: 'M12 3v10.55A4 4 0 1014 17V7h4V3h-6z'
+  note: 'M12 3v10.55A4 4 0 1014 17V7h4V3h-6z',
+  star: 'M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z',
+  starO: 'M22 9.24l-7.19-.62L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21 12 17.27 18.18 21l-1.63-7.03L22 9.24zM12 15.4l-3.76 2.27 1-4.28-3.32-2.88 4.38-.38L12 6.1l1.71 4.04 4.38.38-3.32 2.88 1 4.28L12 15.4z'
 };
 const ic = n => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${PATHS[n]}"/></svg>`;
 const PH = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" fill="#8884"/><path transform="translate(6 6) scale(.5)" fill="#8888" d="' + PATHS.note + '"/></svg>');
@@ -37,6 +39,8 @@ const store = {
   set(k, v) { try { localStorage.setItem('sf_' + k, JSON.stringify(v)); } catch {} }
 };
 const DEF_SRC = { audius: true, jamendo: true, archive: true, radio: true };
+// Client ID público de la app en Jamendo (uso no comercial). Se puede sustituir por otro en Ajustes.
+const JAMENDO_ID = '77bc5ea0';
 const settings = Object.assign({ jamendo: '', lyrics: true }, store.get('settings', {}));
 settings.src = Object.assign({}, DEF_SRC, settings.src || {});
 const saveSettings = () => store.set('settings', settings);
@@ -87,8 +91,8 @@ const Audius = {
 };
 
 const Jamendo = {
-  ok() { return settings.src.jamendo && !!settings.jamendo; },
-  url(p) { return `https://api.jamendo.com/v3.0/tracks/?client_id=${encodeURIComponent(settings.jamendo)}&format=json&limit=25&audioformat=mp32&imagesize=300&${p}`; },
+  ok() { return settings.src.jamendo; },
+  url(p) { return `https://api.jamendo.com/v3.0/tracks/?client_id=${encodeURIComponent(settings.jamendo || JAMENDO_ID)}&format=json&limit=25&audioformat=mp32&imagesize=300&${p}`; },
   map(t) {
     return {
       id: 'ja:' + t.id, source: 'jamendo', title: t.name, artist: t.artist_name, album: t.album_name,
@@ -158,18 +162,23 @@ const Archive = {
 
 const Radio = {
   hosts: ['de1', 'nl1', 'at1', 'fi1'],
-  async get(path) {
+  async get(path, ms = 10000) {
     for (const h of this.hosts) {
-      try { return await getJSON(`https://${h}.api.radio-browser.info/json/${path}`, 8000); } catch {}
+      try { return await getJSON(`https://${h}.api.radio-browser.info/json/${path}`, ms); } catch {}
     }
     throw new Error('Radio Browser no responde');
   },
   map(s) {
+    const url = s.url_resolved || s.url || '';
     return {
       id: 'rb:' + s.stationuuid, source: 'radio', live: true, uuid: s.stationuuid,
       title: s.name.trim(),
-      artist: [s.country, (s.tags || '').split(',').filter(Boolean).slice(0, 2).join(', ')].filter(Boolean).join(' · ') || 'Radio',
-      cover: (s.favicon || '').replace(/^http:/, 'https:'), src: s.url_resolved,
+      artist: [s.state || s.country, (s.tags || '').split(',').filter(Boolean).slice(0, 2).join(', ')].filter(Boolean).join(' · ') || 'Radio',
+      cover: (s.favicon || '').replace(/^http:/, 'https:'),
+      // La app va por HTTPS: las emisoras sin cifrar se intentan por HTTPS (muchas lo admiten)
+      src: url.replace(/^http:/, 'https:'), insecure: url.startsWith('http:'),
+      state: (s.state || '').trim(), tags: (s.tags || '').toLowerCase().split(',').map(x => x.trim()).filter(Boolean),
+      cc: s.countrycode || '', bitrate: s.bitrate || 0,
       link: s.homepage || 'https://www.radio-browser.info', license: 'Emisora en directo'
     };
   },
@@ -177,16 +186,67 @@ const Radio = {
     const seen = new Set();
     return (list || []).filter(s => {
       const k = (s.name || '').trim().toLowerCase();
-      // La app se sirve por HTTPS: solo vale audio HTTPS
-      if (!k || !s.url_resolved?.startsWith('https://') || seen.has(k)) return false;
+      if (!k || !(s.url_resolved || s.url) || seen.has(k)) return false;
       seen.add(k); return true;
     }).map(s => this.map(s));
   },
-  q: 'limit=40&hidebroken=true&order=clickcount&reverse=true',
-  async search(q) { if (!settings.src.radio) return []; return this.clean(await this.get(`stations/search?name=${encodeURIComponent(q)}&${this.q}`)); },
-  async byTag(tag) { if (!settings.src.radio) return []; return this.clean(await this.get(`stations/search?tag=${encodeURIComponent(tag)}&${this.q}`)); },
-  async byCountry(cc) { if (!settings.src.radio) return []; return this.clean(await this.get(`stations/search?countrycode=${cc}&${this.q}`)); },
+  q: 'hidebroken=true&order=clickcount&reverse=true',
+  async search(q, cc = '') {
+    if (!settings.src.radio) return [];
+    return this.clean(await this.get(`stations/search?name=${encodeURIComponent(q)}${cc ? '&countrycode=' + cc : ''}&limit=60&${this.q}`));
+  },
+  async byTag(tag) { if (!settings.src.radio) return []; return this.clean(await this.get(`stations/search?tag=${encodeURIComponent(tag)}&limit=40&${this.q}`)); },
+  _country: new Map(),
+  // Todas las emisoras de un país (hasta 600), para filtrar por región y estilo sin más peticiones
+  byCountry(cc) {
+    if (!settings.src.radio) return Promise.resolve([]);
+    if (!this._country.has(cc)) {
+      const p = this.get(`stations/search?countrycode=${cc}&limit=600&${this.q}`, 15000).then(l => this.clean(l));
+      p.catch(() => this._country.delete(cc));
+      this._country.set(cc, p);
+    }
+    return this._country.get(cc);
+  },
+  _countries: null,
+  countries() {
+    if (!this._countries) {
+      let names = null;
+      try { names = new Intl.DisplayNames(['es'], { type: 'region' }); } catch {}
+      this._countries = this.get('countries').then(list => {
+        const by = new Map();
+        for (const c of list || []) {
+          const code = (c.iso_3166_1 || '').toUpperCase();
+          if (code.length !== 2 || !c.stationcount) continue;
+          const prev = by.get(code);
+          by.set(code, { code, n: (prev?.n || 0) + c.stationcount, name: (names && names.of(code)) || c.name });
+        }
+        return [...by.values()].sort((a, b) => a.name.localeCompare(b.name, 'es'));
+      });
+      this._countries.catch(() => { this._countries = null; });
+    }
+    return this._countries;
+  },
+  // Emisoras públicas españolas: se buscan por nombre para tener siempre la URL actual
+  PUBLIC_ES: ['Radio Nacional', 'Radio Clásica', 'Radio 3', 'Radio 5', 'Ràdio 4', 'Radio Exterior', 'Canal Sur Radio', 'Canal Fiesta', 'Catalunya Ràdio', 'Catalunya Música', 'iCat', 'Radio Euskadi', 'Euskadi Irratia', 'Radio Galega', 'À Punt', 'Aragón Radio', 'Onda Regional', 'Onda Madrid', 'IB3 Ràdio', 'Radio Castilla-La Mancha', 'Canarias Radio', 'Radio Principado'],
+  async publicES() {
+    if (!settings.src.radio) return [];
+    const res = await Promise.all(this.PUBLIC_ES.map(n =>
+      this.get(`stations/search?name=${encodeURIComponent(n)}&countrycode=ES&limit=2&${this.q}`, 8000).catch(() => [])));
+    return this.clean(res.flat());
+  },
   click(uuid) { fetch(`https://de1.api.radio-browser.info/json/url/${uuid}`).catch(() => {}); }
+};
+
+/* Emisoras favoritas (en este móvil) */
+const Favs = {
+  list: store.get('favStations', []),
+  has(id) { return this.list.some(s => s.id === id); },
+  toggle(st) {
+    if (this.has(st.id)) this.list = this.list.filter(s => s.id !== st.id);
+    else this.list.unshift({ id: st.id, source: 'radio', live: true, uuid: st.uuid, title: st.title, artist: st.artist, cover: st.cover, src: st.src, insecure: st.insecure, link: st.link, license: st.license });
+    store.set('favStations', this.list);
+    return this.has(st.id);
+  }
 };
 
 const Lyrics = {
@@ -311,15 +371,14 @@ let homeCache = null;
 async function renderHome() {
   const h = new Date().getHours();
   const hello = h < 6 ? 'Buenas noches' : h < 14 ? 'Buenos días' : h < 21 ? 'Buenas tardes' : 'Buenas noches';
-  const noKey = settings.src.jamendo && !settings.jamendo;
   view.innerHTML = `
     <div class="top"><h1>${hello}</h1></div>
-    ${noKey ? `<div class="notice"><p>Añade tu clave gratuita de Jamendo para sumar 500.000 canciones más.</p><button class="btn" data-act="tab" data-t="settings">Añadir</button></div>` : ''}
     <h2 class="sec">Tendencias <small>Audius</small></h2><div id="hTrend">${skShelf()}</div>
     ${Jamendo.ok() ? `<h2 class="sec">Lo más escuchado esta semana <small>Jamendo</small></h2><div id="hJam">${skShelf()}</div>` : ''}
     <h2 class="sec">Explorar géneros</h2>
     <div class="genres">${GENRES.map((g, i) => `<button class="genre" style="background:${g[5]}" data-act="genre" data-i="${i}">${esc(g[0])}</button>`).join('')}</div>
     ${settings.src.archive ? `<h2 class="sec">Conciertos míticos <small>Live Music Archive</small></h2><div id="hLive">${skShelf()}</div>` : ''}
+    ${settings.src.radio && Favs.list.length ? `<h2 class="sec">Mis emisoras</h2>${cards(Favs.list, true)}` : ''}
     ${settings.src.radio ? `<h2 class="sec">Radios de España</h2><div id="hRadio">${skShelf()}</div>` : ''}`;
 
   if (!homeCache) {
@@ -432,40 +491,139 @@ function trackRowsAlbums(items) {
 }
 
 /* ---------- Radio ---------- */
-const R = { mode: 'ES', q: '', res: null };
-const RADIO_CHIPS = [['ES', 'España'], ['MX', 'México'], ['AR', 'Argentina'], ['US', 'EE. UU.'], ['GB', 'Reino Unido'], ['t:pop', 'Pop'], ['t:rock', 'Rock'], ['t:dance', 'Dance'], ['t:jazz', 'Jazz'], ['t:classical', 'Clásica'], ['t:news', 'Noticias']];
-async function renderRadio() {
+const R = { mode: store.get('radioMode', 'country'), cc: store.get('radioCC', 'ES'), state: '', tag: '', gtag: 'pop', q: '', shown: 80, seq: 0 };
+const RADIO_STYLES = [['pop', 'Pop'], ['rock', 'Rock'], ['hits', 'Éxitos'], ['dance', 'Dance'], ['electronic', 'Electrónica'], ['latin', 'Latina'], ['reggaeton', 'Reguetón'], ['flamenco', 'Flamenco'], ['80s', 'Años 80'], ['90s', 'Años 90'], ['oldies', 'Clásicos'], ['jazz', 'Jazz'], ['classical', 'Clásica'], ['chillout', 'Chill'], ['metal', 'Metal'], ['news', 'Noticias'], ['talk', 'Tertulia'], ['sports', 'Deportes']];
+const nk = s => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+let ccNames = null;
+try { ccNames = new Intl.DisplayNames(['es'], { type: 'region' }); } catch {}
+const ccName = cc => { try { return (ccNames && ccNames.of(cc)) || cc; } catch { return cc; } };
+
+function stationRows(list, limit = Infinity) {
+  if (!list.length) return '';
+  const k = reg(list);
+  const cur = P.queue[P.i]?.id;
+  return `<div class="list">${list.slice(0, limit).map((t, i) => {
+    const fav = Favs.has(t.id);
+    return `<div class="row st${t.id === cur ? ' playing' : ''}" data-id="${esc(t.id)}">
+      <button class="st-main" data-act="play" data-k="${k}" data-i="${i}">${img(t.cover)}
+        <span class="tx"><strong>${esc(t.title)}</strong><small>${esc(t.artist)}${t.bitrate ? ' · ' + t.bitrate + ' kbps' : ''}</small></span>
+      </button>
+      <button class="icon-btn star${fav ? ' on' : ''}" data-act="fav" data-k="${k}" data-i="${i}" aria-label="${fav ? 'Quitar de' : 'Guardar en'} Mis emisoras">${ic(fav ? 'star' : 'starO')}</button>
+    </div>`;
+  }).join('')}</div>`;
+}
+
+function renderRadio() {
   view.innerHTML = `
     <div class="top"><h1>Radio</h1></div>
-    <p class="muted" style="margin:-4px 0 6px;font-size:14px">Emisoras en directo de todo el mundo. Aquí sí suena música comercial, pero no se puede descargar.</p>
     <div class="searchbar">
-      <label class="field">${ic('search')}<input id="rq" type="search" enterkeyhint="search" placeholder="Nombre de la emisora" value="${esc(R.q)}"></label>
-      <div class="chips" id="rchips">${RADIO_CHIPS.map(([k, l]) => `<button class="chip${R.mode === k ? ' on' : ''}" data-m="${k}">${l}</button>`).join('')}</div>
+      <label class="field">${ic('search')}<input id="rq" type="search" enterkeyhint="search" autocomplete="off" placeholder="Busca cualquier emisora del mundo" value="${esc(R.q)}"></label>
+      <div class="chips" id="rmodes">${[['fav', 'Mis emisoras'], ['public', 'Públicas'], ['country', 'Por país'], ['genre', 'Por estilo']].map(([k, l]) => `<button class="chip" data-m="${k}">${l}</button>`).join('')}</div>
     </div>
-    <div id="rRes">${skeleton(8)}</div>`;
+    <div id="rFilters"></div>
+    <div id="rRes"></div>`;
   const input = $('#rq');
   let tmr = 0;
-  input.addEventListener('input', () => { R.q = input.value; clearTimeout(tmr); tmr = setTimeout(() => { if (cleanQ(R.q).length > 1) { R.mode = 'q'; markChips(); loadRadio(); } }, 450); });
-  $('#rchips').addEventListener('click', e => {
+  input.addEventListener('input', () => { R.q = input.value; clearTimeout(tmr); tmr = setTimeout(loadRadio, 450); });
+  input.addEventListener('keydown', e => { if (e.key === 'Enter') { clearTimeout(tmr); loadRadio(); input.blur(); } });
+  $('#rmodes').addEventListener('click', e => {
     const b = e.target.closest('.chip'); if (!b) return;
-    R.mode = b.dataset.m; R.q = ''; input.value = ''; markChips(); loadRadio();
+    R.mode = b.dataset.m; store.set('radioMode', R.mode);
+    R.q = ''; input.value = ''; loadRadio();
   });
   loadRadio();
 }
-function markChips() { document.querySelectorAll('#rchips .chip').forEach(c => c.classList.toggle('on', c.dataset.m === R.mode)); }
+
 async function loadRadio() {
-  const out = $('#rRes'); if (!out) return;
-  if (!settings.src.radio) { out.innerHTML = '<p class="empty">La radio está desactivada en Ajustes.</p>'; return; }
-  out.innerHTML = skeleton(8);
-  const mode = R.mode;
+  const out = $('#rRes'), fl = $('#rFilters'); if (!out) return;
+  const q = cleanQ(R.q), searching = q.length > 1;
+  document.querySelectorAll('#rmodes .chip').forEach(c => c.classList.toggle('on', !searching && c.dataset.m === R.mode));
+  if (!settings.src.radio) { fl.innerHTML = ''; out.innerHTML = '<p class="empty">La radio está desactivada en Ajustes.</p>'; return; }
+  const seq = ++R.seq;
   let res = [];
-  try {
-    res = mode === 'q' ? await Radio.search(cleanQ(R.q))
-      : mode.startsWith('t:') ? await Radio.byTag(mode.slice(2))
-      : await Radio.byCountry(mode);
-  } catch (e) { console.warn(e); }
-  if (R.mode !== mode || tab !== 'radio') return;
-  out.innerHTML = trackRows(res) || '<p class="empty">No se han encontrado emisoras.</p>';
+
+  if (searching) {
+    fl.innerHTML = '<p class="note muted">Resultados de todo el mundo, de más a menos escuchadas.</p>';
+    out.innerHTML = skeleton(8);
+    try { res = await Radio.search(q); } catch (e) { console.warn(e); }
+    if (seq !== R.seq) return;
+    out.innerHTML = stationRows(res) || '<p class="empty">No se han encontrado emisoras con ese nombre.</p>';
+    return;
+  }
+  if (R.mode === 'fav') {
+    fl.innerHTML = '';
+    out.innerHTML = stationRows(Favs.list) || '<p class="empty">Pulsa la estrella de cualquier emisora para tenerla aquí a mano.</p>';
+    return;
+  }
+  if (R.mode === 'public') {
+    fl.innerHTML = '<p class="note muted">RTVE y radios autonómicas de España.</p>';
+    out.innerHTML = skeleton(8);
+    try { res = await Radio.publicES(); } catch (e) { console.warn(e); }
+    if (seq !== R.seq) return;
+    out.innerHTML = stationRows(res) || '<p class="empty">No se han podido cargar las emisoras públicas.</p>';
+    return;
+  }
+  if (R.mode === 'genre') {
+    fl.innerHTML = `<div class="chips" id="rg">${RADIO_STYLES.map(([k, l]) => `<button class="chip${R.gtag === k ? ' on' : ''}" data-g="${k}">${l}</button>`).join('')}</div>`;
+    $('#rg').addEventListener('click', e => { const b = e.target.closest('.chip'); if (!b) return; R.gtag = b.dataset.g; loadRadio(); });
+    out.innerHTML = skeleton(8);
+    try { res = await Radio.byTag(R.gtag); } catch (e) { console.warn(e); }
+    if (seq !== R.seq) return;
+    out.innerHTML = stationRows(res) || '<p class="empty">Sin emisoras para este estilo.</p>';
+    return;
+  }
+
+  // Por país → región → estilo
+  fl.innerHTML = `
+    <div class="selects">
+      <label class="sel"><span>País</span><select id="rcc"><option value="${esc(R.cc)}">${esc(ccName(R.cc))}</option></select></label>
+      <label class="sel"><span>Región</span><select id="rstate" disabled><option value="">Todas las regiones</option></select></label>
+    </div>
+    <div class="chips" id="rtags"></div>
+    <p class="note muted" id="rcount"></p>`;
+  $('#rcc').addEventListener('change', e => { R.cc = e.target.value; R.state = ''; R.tag = ''; R.shown = 80; store.set('radioCC', R.cc); loadRadio(); });
+  Radio.countries().then(list => {
+    const sel = $('#rcc'); if (!sel || seq !== R.seq) return;
+    sel.innerHTML = list.map(c => `<option value="${c.code}"${c.code === R.cc ? ' selected' : ''}>${esc(c.name)} (${c.n})</option>`).join('');
+  }).catch(() => {});
+  out.innerHTML = skeleton(8);
+  try { res = await Radio.byCountry(R.cc); } catch (e) { console.warn(e); }
+  if (seq !== R.seq) return;
+  if (!res.length) { out.innerHTML = '<p class="empty">No se han podido cargar las emisoras de este país.</p>'; return; }
+
+  // Regiones (agrupando variantes con o sin tilde)
+  const groups = new Map();
+  for (const s of res) {
+    if (!s.state) continue;
+    const key = nk(s.state);
+    const g = groups.get(key) || { n: 0, names: new Map() };
+    g.n++; g.names.set(s.state, (g.names.get(s.state) || 0) + 1);
+    groups.set(key, g);
+  }
+  const states = [...groups.entries()].map(([key, g]) => ({ key, n: g.n, name: [...g.names.entries()].sort((a, b) => b[1] - a[1])[0][0] }))
+    .sort((a, b) => a.name.localeCompare(b.name, 'es'));
+  const ss = $('#rstate');
+  ss.innerHTML = '<option value="">Todas las regiones</option>' + states.map(s => `<option value="${esc(s.key)}"${s.key === R.state ? ' selected' : ''}>${esc(s.name)} (${s.n})</option>`).join('');
+  ss.disabled = !states.length;
+  ss.addEventListener('change', () => { R.state = ss.value; R.tag = ''; R.shown = 80; drawCountry(res); });
+  drawCountry(res);
+}
+
+function drawCountry(all) {
+  const out = $('#rRes'); if (!out) return;
+  const inState = R.state ? all.filter(s => s.state && nk(s.state) === R.state) : all;
+  const counts = new Map();
+  for (const s of inState) for (const t of s.tags) counts.set(t, (counts.get(t) || 0) + 1);
+  const top = [...counts.entries()].filter(([t, n]) => n > 1 && t.length < 20).sort((a, b) => b[1] - a[1]).slice(0, 14).map(x => x[0]);
+  if (R.tag && !top.includes(R.tag)) R.tag = '';
+  $('#rtags').innerHTML = [['', 'Todas'], ...top.map(t => [t, t])].map(([k, l]) => `<button class="chip${R.tag === k ? ' on' : ''}" data-t="${esc(k)}">${esc(l)}</button>`).join('');
+  $('#rtags').onclick = e => { const b = e.target.closest('.chip'); if (!b) return; R.tag = b.dataset.t; R.shown = 80; drawCountry(all); };
+  const list = R.tag ? inState.filter(s => s.tags.includes(R.tag)) : inState;
+  $('#rcount').textContent = `${list.length} emisora${list.length === 1 ? '' : 's'}`;
+  out.innerHTML = (stationRows(list, R.shown) || '<p class="empty">Sin emisoras con estos filtros.</p>') +
+    (list.length > R.shown ? `<button class="btn ghost more" id="rMore">Mostrar más</button>` : '');
+  const more = $('#rMore');
+  if (more) more.onclick = () => { R.shown += 100; drawCountry(all); };
 }
 
 /* ---------- Ajustes ---------- */
@@ -475,14 +633,14 @@ function renderSettings() {
     <div class="top"><h1>Ajustes</h1></div>
     <div class="set">
       <h3>Clave de Jamendo</h3>
-      <p>Gratis para uso no comercial. Regístrate en <a href="https://devportal.jamendo.com" target="_blank" rel="noopener">devportal.jamendo.com</a>, crea una aplicación y pega aquí su «Client ID».</p>
-      <label class="field"><input id="jkey" placeholder="Client ID" autocomplete="off" spellcheck="false" value="${esc(settings.jamendo)}"></label>
+      <p>La app ya trae su propia clave. Rellena esto solo si quieres usar otra (se crea gratis en <a href="https://devportal.jamendo.com" target="_blank" rel="noopener">devportal.jamendo.com</a>).</p>
+      <label class="field"><input id="jkey" placeholder="Clave de la app (por defecto)" autocomplete="off" spellcheck="false" value="${esc(settings.jamendo)}"></label>
       <button class="btn" id="jsave">Guardar y probar</button> <span id="jmsg" class="muted" style="font-size:14px;margin-left:8px"></span>
     </div>
     <div class="set">
       <h3>Fuentes</h3>
       ${tg('audius', 'Audius', 'Más de un millón de temas de artistas independientes')}
-      ${tg('jamendo', 'Jamendo', 'Música Creative Commons (necesita clave)')}
+      ${tg('jamendo', 'Jamendo', 'Unas 500.000 canciones Creative Commons')}
       ${tg('archive', 'Internet Archive', 'Conciertos autorizados y grabaciones con licencia abierta')}
       ${tg('radio', 'Radio online', 'Emisoras en directo de todo el mundo')}
     </div>
@@ -493,15 +651,15 @@ function renderSettings() {
     <div class="set">
       <h3>Sobre Spotifree</h3>
       <p>Uso privado y sin ánimo de lucro. Toda la música procede de fuentes que permiten escucharla gratis: cada canción muestra su artista, su fuente y su licencia. Para apoyar a un artista, ábrelo en su plataforma original.</p>
-      <p>Próximamente: descargas a una carpeta del móvil, favoritos y playlists.</p>
-      <p class="muted">Versión 1.0</p>
+      <p>Próximamente: descargas a una carpeta del móvil y playlists.</p>
+      <p class="muted">Versión 1.1</p>
     </div>`;
   view.querySelectorAll('[data-src]').forEach(c => c.addEventListener('change', () => { settings.src[c.dataset.src] = c.checked; saveSettings(); homeCache = null; S.res = null; }));
   $('#lyrOpt').addEventListener('change', e => { settings.lyrics = e.target.checked; saveSettings(); if (P.queue[P.i]) updateNow(); });
   $('#jsave').addEventListener('click', async () => {
     settings.jamendo = $('#jkey').value.trim(); saveSettings(); homeCache = null; S.res = null;
     const msg = $('#jmsg');
-    if (!settings.jamendo) { msg.textContent = 'Clave borrada.'; return; }
+    if (!settings.jamendo) { msg.textContent = 'Usando la clave de la app'; return; }
     msg.textContent = 'Probando…';
     try { const r = await Jamendo.popular(); msg.textContent = r.length ? '✓ Funciona' : 'Sin resultados'; }
     catch { msg.textContent = 'La clave no funciona'; }
@@ -518,6 +676,12 @@ document.addEventListener('click', e => {
     else if (a === 'genre') push({ type: 'genre', g: +el.dataset.i });
     else if (a === 'back') history.back();
     else if (a === 'tab') setTab(el.dataset.t);
+    else if (a === 'fav') {
+      const on = Favs.toggle(lists[el.dataset.k][+el.dataset.i]);
+      el.classList.toggle('on', on); el.innerHTML = ic(on ? 'star' : 'starO');
+      toast(on ? 'Guardada en Mis emisoras' : 'Quitada de Mis emisoras');
+      if (tab === 'radio' && !stack.length && R.mode === 'fav' && cleanQ(R.q).length < 2) loadRadio();
+    }
     return;
   }
   const t = e.target.closest('.tabs button');
@@ -568,7 +732,8 @@ audio.addEventListener('playing', () => { errCount = 0; });
 audio.addEventListener('error', () => {
   if (!audio.src) return;
   const t = P.queue[P.i];
-  if (t?.live || ++errCount > 3) { toast('No se puede reproducir'); errCount = 0; return; }
+  if (t?.live) { toast(t.insecure ? 'Esta emisora no emite por conexión segura y el navegador la bloquea' : 'La emisora no responde ahora mismo'); return; }
+  if (++errCount > 3) { toast('No se puede reproducir'); errCount = 0; return; }
   toast('Pista no disponible, pasando a la siguiente');
   setTimeout(() => next(true), 700);
 });

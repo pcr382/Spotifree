@@ -175,3 +175,16 @@ h2.sec small { font-size: 13px; color: var(--mute); font-weight: 500; }
   .card .cv { width: 160px; height: 160px; }
   .album-head img { width: 180px; height: 180px; }
 }
+
+/* Radio */
+.row.st { padding: 0; gap: 4px; }
+.st-main { flex: 1; display: flex; align-items: center; gap: 12px; padding: 7px 0; text-align: left; overflow: hidden; }
+.row.st.playing .tx strong { color: var(--acc); }
+.star { color: var(--mute); flex: none; }
+.star.on { color: #f5b301; }
+.selects { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; margin: 2px 0 4px; }
+.sel span { display: block; font-size: 12px; color: var(--mute); margin: 0 0 4px 2px; }
+.sel select { width: 100%; height: 44px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg2); color: var(--ink); font-size: 16px; padding: 0 10px; }
+.sel select:disabled { opacity: .5; }
+.note { font-size: 13px; margin: 8px 2px; }
+.more { display: block; margin: 14px auto 0; }

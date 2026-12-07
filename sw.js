@@ -1,6 +1,6 @@
 // Spotifree service worker: guarda la "carcasa" de la app para que abra rápido y sin conexión.
 // No intercepta peticiones a otros dominios (APIs y audio van siempre directos a la red).
-const VERSION = 'spotifree-v1';
+const VERSION = 'spotifree-v2';
 const SHELL = [
   './',
   './index.html',
