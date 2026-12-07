@@ -1,0 +1,9 @@
+{
+  // Configuración de Cloudflare Workers: publica la carpeta public/ como web estática
+  "name": "spotifree",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "./public",
+    "not_found_handling": "single-page-application"
+  }
+}

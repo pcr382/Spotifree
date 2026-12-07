@@ -12,13 +12,15 @@ Reproductor web instalable (PWA) de música libre y legal, para uso privado entr
 | Radio Browser | Más de 50.000 emisoras en directo: búsqueda mundial, por país y región, por estilo, públicas de España y favoritas | No |
 | LRCLIB | Letras sincronizadas | No |
 
-## Publicarla con GitHub + Cloudflare Pages (gratis)
+## Publicarla en Cloudflare (gratis)
 
-1. Crea un repositorio en GitHub (por ejemplo `spotifree`) y sube todos estos archivos a la raíz.
-2. En Cloudflare: **Workers & Pages → Create → Pages → Connect to Git** y elige el repositorio.
-3. Configuración de compilación: *Framework preset* = None, *Build command* vacío, *Build output directory* = `/`.
-4. Deploy. Tendrás una dirección del tipo `https://spotifree.pages.dev`.
-5. Cada vez que subas cambios a GitHub, Cloudflare la actualiza solo.
+La app está en `public/` y `wrangler.jsonc` le dice a Cloudflare qué publicar.
+
+**Workers (lo que usamos):** Workers & Pages → Create → Import a repository → elige este repo.
+Deja el comando de despliegue por defecto (`npx wrangler deploy`). Cada push a `main` se publica solo
+en `https://spotifree.<tu-subdominio>.workers.dev`.
+
+**Pages (alternativa):** Build command vacío y Build output directory = `public`.
 
 ## Instalarla en el móvil (Android)
 
@@ -31,7 +33,7 @@ La app ya trae un Client ID (es público por diseño). Cualquiera puede usar el 
 ## Probar en local
 
 ```
-python3 -m http.server 8000
+python3 -m http.server 8000 --directory public
 ```
 y abre http://localhost:8000
 
